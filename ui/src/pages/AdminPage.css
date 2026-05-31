@@ -1,0 +1,14 @@
+.admin-page {
+  width: 100%;
+  max-width: 100%;
+  padding: 2rem 1rem;
+  padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
+  text-align: center;
+  overflow-x: hidden;
+}
+
+.admin-page__placeholder {
+  margin: 0;
+  color: #6b7280;
+  font-size: 1rem;
+}
