@@ -9,7 +9,7 @@ import {
 } from '../utils/cart'
 import './OrderPage.css'
 
-function OrderPage() {
+function OrderPage({ onOrderSubmit }) {
   const [selectedOptionsByMenu, setSelectedOptionsByMenu] = useState({})
   const [cartItems, setCartItems] = useState([])
   const [isOrdering, setIsOrdering] = useState(false)
@@ -101,7 +101,7 @@ function OrderPage() {
     try {
       // 백엔드 연동 전까지는 로컬에서 주문 성공 처리
       await new Promise((resolve) => setTimeout(resolve, 500))
-      console.log('Order submitted:', orderPayload)
+      onOrderSubmit?.(orderPayload)
       setCartItems([])
       setOrderMessage('주문이 완료되었습니다.')
     } catch {
