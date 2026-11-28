@@ -32,11 +32,32 @@
   padding: 1rem;
 }
 
+.menu-card__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .menu-card__name {
   margin: 0;
   font-size: 1.05rem;
   font-weight: 700;
   color: #111827;
+}
+
+.menu-card__sold-out {
+  flex-shrink: 0;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.menu-card--sold-out .menu-card__image {
+  filter: grayscale(0.35);
 }
 
 .menu-card__price {
@@ -89,6 +110,11 @@
   transition: background-color 0.2s;
 }
 
-.menu-card__add-btn:hover {
+.menu-card__add-btn:hover:not(:disabled) {
   background: #1d4ed8;
+}
+
+.menu-card__add-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

@@ -63,11 +63,23 @@ export function getOrderActionLabel(status) {
   return null
 }
 
-export function applyInventoryDeduction(inventory, orderItems) {
-  const quantityByMenuId = orderItems.reduce((acc, item) => {
+function sumQuantityByMenuId(orderItems) {
+  return orderItems.reduce((acc, item) => {
     acc[item.menuId] = (acc[item.menuId] ?? 0) + item.quantity
     return acc
   }, {})
+}
+
+export function getInventoryShortage(inventory, orderItems) {
+  const quantityByMenuId = sumQuantityByMenuId(orderItems)
+
+  return inventory.filter(
+    (item) => (quantityByMenuId[item.menuId] ?? 0) > item.stock,
+  )
+}
+
+export function applyInventoryDeduction(inventory, orderItems) {
+  const quantityByMenuId = sumQuantityByMenuId(orderItems)
 
   return inventory.map((item) => {
     const quantityToDeduct = quantityByMenuId[item.menuId] ?? 0

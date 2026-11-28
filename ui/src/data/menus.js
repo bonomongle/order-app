@@ -19,14 +19,14 @@ export const MENUS = [
     id: 2,
     name: '아메리카노(HOT)',
     price: 4000,
-    description: '진한 에스presso의 깊은 풍미',
+    description: '진한 에스프레소의 깊은 풍미',
     image: americanoHotImg,
   },
   {
     id: 3,
     name: '카페라떼',
     price: 5000,
-    description: '부드러운 우유와 에스presso의 조화',
+    description: '부드러운 우유와 에스프레소의 조화',
     image: cafeLatteImg,
   },
 ]

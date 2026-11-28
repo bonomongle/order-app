@@ -5,3 +5,7 @@
   background: #f9fafb;
   overflow-x: hidden;
 }
+
+.app__page[hidden] {
+  display: none;
+}

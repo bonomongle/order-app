@@ -17,11 +17,19 @@
   margin: 1rem 0 0;
   padding: 0.75rem 1rem;
   border-radius: 6px;
-  background: #eff6ff;
-  color: #1d4ed8;
   font-size: 0.95rem;
   text-align: center;
   word-break: keep-all;
+}
+
+.order-page__message--success {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.order-page__message--error {
+  background: #fef2f2;
+  color: #b91c1c;
 }
 
 @media (min-width: 640px) {

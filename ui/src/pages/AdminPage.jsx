@@ -10,7 +10,13 @@ import {
 } from '../utils/admin'
 import './AdminPage.css'
 
-function AdminPage({ inventory, orders, onInventoryChange, onOrderStatusChange }) {
+function AdminPage({
+  inventory,
+  orders,
+  orderActionMessage,
+  onInventoryChange,
+  onOrderStatusChange,
+}) {
   const dashboardStats = useMemo(() => getDashboardStats(orders), [orders])
 
   const sortedOrders = useMemo(
@@ -26,7 +32,7 @@ function AdminPage({ inventory, orders, onInventoryChange, onOrderStatusChange }
     const nextStatus = getNextOrderStatus(order.status)
 
     if (nextStatus) {
-      onOrderStatusChange(order.id, nextStatus, order)
+      onOrderStatusChange(order.id, nextStatus)
     }
   }
 
@@ -96,6 +102,11 @@ function AdminPage({ inventory, orders, onInventoryChange, onOrderStatusChange }
 
       <section className="admin-section">
         <h2 className="admin-section__title">주문 현황</h2>
+        {orderActionMessage && (
+          <p className="admin-section__error" role="alert">
+            {orderActionMessage}
+          </p>
+        )}
         {sortedOrders.length === 0 ? (
           <p className="admin-section__empty">접수된 주문이 없습니다.</p>
         ) : (
