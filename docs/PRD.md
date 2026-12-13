@@ -17,8 +17,9 @@
 
 | 항목 | 내용 |
 |------|------|
-| 문서 버전 | 1.0 |
+| 문서 버전 | 1.1 |
 | 작성일 | 2026-05-31 |
+| 수정일 | 2026-11-28 |
 
 ---
 
@@ -334,12 +335,11 @@
 
 | 현재 상태 | 버튼 레이블 | 클릭 시 다음 상태 |
 |-----------|-------------|-------------------|
-| `pending` (신규) | **주문 접수** | `received` |
 | `received` (주문 접수) | **제조 시작** | `in_progress` |
 | `in_progress` (제조 중) | **제조 완료** | `completed` |
-| `completed` (제조 완료) | — | 버튼 미표시 |
+| `completed` (완료) | — | 버튼 미표시 |
 
-> **v1 범위:** 와이어프레임에는 **주문 접수** 버튼만 명시되어 있다. v1에서는 `pending → received` 전환을 우선 구현하고, `received → in_progress → completed` 흐름은 동일 패턴으로 확장한다.
+주문은 생성되는 순간 `received`(주문 접수)이다. 상태 버튼을 한 번 누를 때마다 `제조 중` → `완료` 순서로 한 단계씩 바뀐다.
 
 **동작**
 - 주문하기 화면에서 제출된 주문이 목록에 자동 표시
@@ -354,7 +354,7 @@
 | ID | 요구사항 | 우선순위 |
 |----|----------|----------|
 | D-01 | 주문 상태별 건수를 실시간(또는 주기적)으로 집계해 표시 | 필수 |
-| D-02 | 총 주문 = `pending + received + in_progress + completed` (당일 기준) | 필수 |
+| D-02 | 총 주문 = `received + in_progress + completed` (당일 기준) | 필수 |
 | D-03 | 주문 상태 변경 시 대시보드 수치 즉시 반영 | 필수 |
 
 #### 재고 관리
@@ -365,9 +365,9 @@
 | I-02 | `+` 버튼으로 재고 1 증가 | 필수 |
 | I-03 | `-` 버튼으로 재고 1 감소 (최솟값 0) | 필수 |
 | I-04 | 재고 변경 시 서버에 즉시 반영 | 필수 |
-| I-05 | 주문 접수 시 재고 자동 차감 | 선택 (v2) |
+| I-05 | 주문 저장 시 주문 수량만큼 재고 자동 차감 | 필수 |
 
-> **v1 범위:** 와이어프레임은 수동 재고 조정(`+`/`-`)만 포함한다. 주문과 연동한 자동 차감은 v2 백로그로 분류한다.
+> 관리자 화면의 `+`/`-`는 재고 보정용이다. 주문에 따른 차감 규칙은 13장에서 정의한다.
 
 #### 주문 처리
 
@@ -385,19 +385,19 @@
 ```
 [고객 주문 제출]
        ↓
-   pending (신규)  ──[주문 접수]──→  received (주문 접수)
-                                           ↓
-                                    [제조 시작]
-                                           ↓
-                                   in_progress (제조 중)
-                                           ↓
-                                    [제조 완료]
-                                           ↓
-                                   completed (제조 완료)
+   received (주문 접수)
+       ↓
+   [제조 시작]
+       ↓
+   in_progress (제조 중)
+       ↓
+   [제조 완료]
+       ↓
+   completed (완료)
 ```
 
-- 주문하기 화면에서 `POST /api/orders` 성공 시 초기 상태는 `pending`
-- 관리자 화면 주문 목록에 `pending` 주문이 노출되고 **주문 접수** 버튼 표시
+- 주문하기 화면에서 `POST /api/orders` 성공 시 초기 상태는 `received`(주문 접수)
+- 관리자 화면 주문 목록에 이 주문이 노출되고, 상태 버튼으로 `제조 중` → `완료` 순서로 변경한다
 
 ### 6.5 상태 관리
 
@@ -415,7 +415,7 @@
 {
   "id": 1,
   "orderedAt": "2026-07-31T13:00:00",
-  "status": "pending",
+  "status": "received",
   "items": [
     {
       "menuId": 1,
@@ -441,10 +441,10 @@
 
 | 연동 지점 | 설명 |
 |-----------|------|
-| 주문 생성 | 주문하기 `POST /api/orders` → 관리자 주문 목록에 `pending`으로 노출 |
+| 주문 생성 | 주문하기 `POST /api/orders` → 주문 저장, 재고 차감, 관리자 주문 목록에 `received`로 노출 |
 | 메뉴 데이터 | 동일 메뉴(아메리카노 ICE/HOT, 카페라떼) 기준으로 재고·주문 내역 표시 |
 | 주문 항목 형식 | 메뉴명·옵션·수량 표기 규칙을 두 화면에서 동일하게 유지 |
-| 금액 | 주문 총액은 주문하기 화면에서 계산된 `totalAmount`와 일치 |
+| 금액 | 주문 총액은 서버가 계산한 `totalAmount`와 같다 |
 
 ---
 
@@ -454,18 +454,20 @@
 
 | 메서드 | 엔드포인트 (예시) | 용도 |
 |--------|-------------------|------|
-| GET | `/api/menus` | 메뉴 목록 조회 |
-| POST | `/api/orders` | 주문 생성 |
+| GET | `/api/menus` | 메뉴 목록 조회 (재고 제외, 연결 옵션 포함) |
+| POST | `/api/orders` | 주문 저장. 같은 처리에서 재고를 차감한다 |
 
 ### 8.2 관리자 화면
 
 | 메서드 | 엔드포인트 (예시) | 용도 |
 |--------|-------------------|------|
-| GET | `/api/admin/dashboard` | 대시보드 집계 조회 |
-| GET | `/api/admin/inventory` | 재고 목록 조회 |
-| PATCH | `/api/admin/inventory/:menuId` | 재고 수량 변경 |
-| GET | `/api/admin/orders` | 주문 목록 조회 |
-| PATCH | `/api/admin/orders/:orderId/status` | 주문 상태 변경 |
+| GET | `/api/admin/inventory` | 재고 수량 포함 메뉴 목록 조회 |
+| PATCH | `/api/admin/inventory/:menuId` | 재고 수량 수동 변경 |
+| GET | `/api/orders` | 주문 현황 목록 조회 |
+| GET | `/api/orders/:orderId` | 주문 ID로 주문 정보 조회 |
+| PATCH | `/api/orders/:orderId/status` | 주문 상태 변경 |
+
+대시보드의 총 주문·주문 접수·제조 중·완료 건수는 `GET /api/orders` 결과를 상태로 집계한다.
 
 **재고 변경 요청 (예시)**
 
@@ -479,7 +481,7 @@
 
 ```json
 {
-  "status": "received"
+  "status": "in_progress"
 }
 ```
 
@@ -528,7 +530,6 @@ v1에서 아래 기능은 제외한다.
 - 매출 통계·기간별 리포트
 - 알림음·푸시 알림
 - 재고 부족 시 메뉴 비활성화 (v2 검토)
-- 주문 접수 시 재고 자동 차감 (v2 검토)
 - WebSocket 실시간 통신 (v1은 폴링으로 대체 가능)
 
 ---
@@ -578,8 +579,8 @@ v1에서 아래 기능은 제외한다.
 **AC-A-04 주문 현황**
 - [ ] 주문하기 화면에서 제출된 주문이 목록에 표시된다.
 - [ ] 주문 일시·내역·금액이 와이어프레임 형식으로 표시된다.
-- [ ] **주문 접수** 클릭 시 주문 상태가 `received`로 변경된다.
-- [ ] **제조 시작** 클릭 시 `in_progress`, **제조 완료** 클릭 시 `completed`로 변경된다.
+- [ ] 새 주문의 상태는 `received`(주문 접수)이다.
+- [ ] **제조 시작** 클릭 시 `in_progress`(제조 중), **제조 완료** 클릭 시 `completed`(완료)로 변경된다.
 - [ ] `completed` 주문에는 상태 변경 버튼이 표시되지 않는다.
 
 **AC-A-05 네비게이션**
@@ -593,7 +594,6 @@ v1에서 아래 기능은 제외한다.
 |------|------|
 | 장바구니 수량 조절 | +/- 버튼으로 수량 변경 |
 | 장바구니 항목 삭제 | 개별 항목 제거 |
-| 재고 자동 차감 | 주문 접수·제조 완료 시 메뉴별 재고 자동 감소 |
 | 품절 연동 | 재고 0일 때 주문하기 화면에서 해당 메뉴 비활성화 |
 | 주문 확인 모달 | 주문 전 최종 확인 단계 |
 | 메뉴 이미지 | 실제 이미지 에셋 적용 |
@@ -601,3 +601,422 @@ v1에서 아래 기능은 제외한다.
 | 주문 필터 | 상태별·날짜별 필터링 |
 | 알림 | 신규 주문 접수 시 알림음 |
 | 관리자 인증 | 로그인 후 관리자 화면 접근 |
+
+---
+
+## 13. 백엔드
+
+이 장은 백엔드 구현의 기준이다. 화면 요구사항은 4~12장을 따르고, 저장 구조·API·재고 차감·주문 상태는 이 장을 따른다.
+
+### 13.1 목적
+
+Node.js, Express, PostgreSQL로 메뉴·옵션·주문을 저장하고 조회한다. 인증과 결제는 만들지 않는다.
+
+프런트와 백엔드는 분리한다. 주문하기 화면의 장바구니는 브라우저 상태이며 데이터베이스에 저장하지 않는다. 데이터베이스에 쓰는 시점은 **주문하기** 버튼을 눌러 주문이 확정될 때이다.
+
+### 13.2 데이터 모델
+
+#### Menus
+
+커피 메뉴 한 건.
+
+| 필드 | 설명 | 제약 |
+|------|------|------|
+| id | 메뉴 식별자 | PK |
+| name | 커피 이름 | 필수. 예: `아메리카노(ICE)` |
+| description | 설명 | 필수 |
+| price | 기본 가격 (원) | 0 이상의 정수 |
+| image | 이미지 경로 또는 URL | 없으면 null |
+| stock | 재고 수량 | 0 이상의 정수. 주문하기 화면에는 내려주지 않고 관리자 화면에만 표시 |
+
+#### Options
+
+메뉴에 붙는 추가 옵션. 한 옵션은 하나의 메뉴에 연결한다. 같은 이름이라도 메뉴가 다르면 행을 따로 둔다.
+
+| 필드 | 설명 | 제약 |
+|------|------|------|
+| id | 옵션 식별자 | PK |
+| name | 옵션 이름 | 필수. 예: `샷 추가` |
+| price | 옵션 가격 (원) | 0 이상의 정수. 예: 시럽 추가는 `0` |
+| menu_id | 연결할 메뉴 | Menus.id 참조, 필수 |
+
+#### Orders
+
+주문 헤더와 주문 내용. 주문 내용은 메뉴·수량·옵션·금액을 담기 위해 하위 테이블로 저장한다. 주문 시점의 이름과 가격을 복사해 두어, 이후 메뉴 가격이 바뀌어도 과거 주문이 바뀌지 않게 한다.
+
+**orders**
+
+| 필드 | 설명 | 제약 |
+|------|------|------|
+| id | 주문 ID | PK |
+| ordered_at | 주문 일시 | 저장 시각. 타임존 포함 |
+| status | 주문 상태 | `received`, `in_progress`, `completed`. 기본값 `received` |
+| total_amount | 주문 금액 합계 (원) | 주문 내용 금액의 합. 0 이상의 정수 |
+
+**order_items** — 주문 내용의 메뉴 한 줄
+
+| 필드 | 설명 | 제약 |
+|------|------|------|
+| id | 주문 항목 ID | PK |
+| order_id | 소속 주문 | Orders.id 참조 |
+| menu_id | 메뉴 | Menus.id 참조 |
+| menu_name | 주문 당시 커피 이름 | 필수 |
+| quantity | 수량 | 1 이상의 정수 |
+| unit_price | 개당 금액 | 메뉴 가격 + 선택 옵션 가격 합 |
+| amount | 금액 | `unit_price × quantity` |
+
+**order_item_options** — 그 줄에 선택된 옵션
+
+| 필드 | 설명 | 제약 |
+|------|------|------|
+| id | 식별자 | PK |
+| order_item_id | 소속 주문 항목 | order_items.id 참조 |
+| option_id | 옵션 | Options.id 참조. 옵션이 삭제돼도 이름은 남긴다 |
+| option_name | 주문 당시 옵션 이름 | 필수 |
+| option_price | 주문 당시 옵션 가격 | 0 이상의 정수 |
+
+#### 관계
+
+```
+menus 1 ──< options
+menus 1 ──< order_items >── 1 orders
+order_items 1 ──< order_item_options
+```
+
+같은 메뉴라도 옵션 조합이 다르면 order_items 행을 분리한다.
+
+#### 주문 상태
+
+| 코드 | 화면 표시 | 다음 상태 |
+|------|-----------|-----------|
+| `received` | 주문 접수 | `in_progress` |
+| `in_progress` | 제조 중 | `completed` |
+| `completed` | 완료 | 없음 |
+
+새 주문의 기본 상태는 `received`(주문 접수)이다. 관리자 화면에서 상태 버튼을 누르면 `제조 중`, 다시 누르면 `완료`가 된다. 단계를 건너뛰거나 뒤로 돌리지 않는다.
+
+### 13.3 데이터베이스 스키마
+
+```sql
+CREATE TABLE menus (
+  id          SERIAL PRIMARY KEY,
+  name        VARCHAR(100) NOT NULL,
+  description TEXT         NOT NULL,
+  price       INTEGER      NOT NULL CHECK (price >= 0),
+  image       TEXT,
+  stock       INTEGER      NOT NULL DEFAULT 0 CHECK (stock >= 0),
+  updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE options (
+  id       SERIAL PRIMARY KEY,
+  menu_id  INTEGER      NOT NULL REFERENCES menus(id),
+  name     VARCHAR(100) NOT NULL,
+  price    INTEGER      NOT NULL CHECK (price >= 0)
+);
+
+CREATE TABLE orders (
+  id           SERIAL PRIMARY KEY,
+  ordered_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  status       VARCHAR(20) NOT NULL DEFAULT 'received'
+                 CHECK (status IN ('received', 'in_progress', 'completed')),
+  total_amount INTEGER     NOT NULL CHECK (total_amount >= 0)
+);
+
+CREATE TABLE order_items (
+  id         SERIAL PRIMARY KEY,
+  order_id   INTEGER      NOT NULL REFERENCES orders(id),
+  menu_id    INTEGER      NOT NULL REFERENCES menus(id),
+  menu_name  VARCHAR(100) NOT NULL,
+  quantity   INTEGER      NOT NULL CHECK (quantity >= 1),
+  unit_price INTEGER      NOT NULL CHECK (unit_price >= 0),
+  amount     INTEGER      NOT NULL CHECK (amount >= 0)
+);
+
+CREATE TABLE order_item_options (
+  id            SERIAL PRIMARY KEY,
+  order_item_id INTEGER      NOT NULL REFERENCES order_items(id),
+  option_id     INTEGER      REFERENCES options(id),
+  option_name   VARCHAR(100) NOT NULL,
+  option_price  INTEGER      NOT NULL CHECK (option_price >= 0)
+);
+```
+
+`orders.ordered_at`와 주문 목록 조회에는 인덱스를 둔다. 재고를 깎을 때는 해당 `menus` 행을 잠그고, 주문 저장과 재고 수정을 한 트랜잭션으로 처리한다.
+
+### 13.4 데이터 스키마를 위한 사용자 흐름
+
+**1. 주문하기 화면에 메뉴 표시**
+
+헤더의 **주문하기**로 화면에 들어오면 `GET /api/menus`로 Menus를 읽는다. 카드에는 커피 이름, 설명, 가격, 이미지, 그 메뉴에 연결된 옵션을 표시한다. `stock`은 이 응답에 넣지 않는다.
+
+**2. 장바구니**
+
+사용자가 메뉴와 옵션을 골라 **담기**를 누르면 브라우저 장바구니에만 담긴다. 이 단계에서는 데이터베이스를 바꾸지 않는다.
+
+**3. 주문 저장과 재고 수정**
+
+장바구니에서 **주문하기**를 누르면 `POST /api/orders`로 주문을 저장한다.
+
+- `orders.ordered_at`에 주문 일시를 기록한다.
+- 주문 내용으로 메뉴, 수량, 옵션, 금액을 `order_items`와 `order_item_options`에 저장한다.
+- 같은 트랜잭션에서 메뉴별 주문 수량만큼 `menus.stock`을 줄인다.
+- 한 메뉴라도 재고가 부족하면 주문 저장과 재고 수정을 모두 취소한다.
+- 저장된 주문의 상태는 `received`이다.
+
+금액은 클라이언트가 보낸 값을 그대로 저장하지 않는다. 서버가 현재 메뉴 가격과 옵션 가격으로 다시 계산한다.
+
+**4. 관리자 주문 현황**
+
+`GET /api/orders`로 주문 목록을 읽어 **주문 현황**에 표시한다. 각 카드에는 주문 일시, 메뉴, 수량, 옵션, 금액을 보여 준다.
+
+기본 표시는 **주문 접수**이다. 상태 변경 API를 호출하면 `received` → `in_progress`(제조 중) → `completed`(완료)로만 바뀐다. 완료된 주문은 다시 바꾸지 않는다.
+
+재고 수량은 `GET /api/admin/inventory`로 관리자 화면의 **재고 현황**에만 표시한다. `+`/`-`는 재고를 직접 고치는 보정이며, 주문 저장 때의 자동 차감과 별개이다.
+
+```
+주문하기 탭
+  └─ GET /api/menus          메뉴·옵션 표시 (재고 제외)
+        └─ 담기               브라우저 장바구니만 변경
+              └─ 주문하기
+                    POST /api/orders
+                      ├─ orders, order_items, order_item_options 저장
+                      └─ menus.stock 차감
+관리자 탭
+  ├─ GET /api/admin/inventory     재고 수량 표시
+  ├─ GET /api/orders              주문 현황 표시 (기본: 주문 접수)
+  └─ PATCH /api/orders/:id/status 제조 중 → 완료
+```
+
+### 13.5 API 설계
+
+공통 사항:
+
+- Base path는 `/api`
+- 요청·응답 본문은 JSON, UTF-8
+- 시각은 ISO 8601 (`2026-11-28T17:02:00+09:00`)
+- 금액은 원 단위 정수
+- 실패 본문:
+
+```json
+{
+  "error": "INSUFFICIENT_STOCK",
+  "message": "재고가 부족합니다."
+}
+```
+
+#### 13.5.1 메뉴 목록 조회
+
+**주문하기** 화면이 열릴 때 데이터베이스의 커피 메뉴 목록을 불러온다.
+
+`GET /api/menus`
+
+응답 `200`
+
+```json
+{
+  "menus": [
+    {
+      "id": 1,
+      "name": "아메리카노(ICE)",
+      "description": "시원하고 깔끔한 아이스 아메리카노",
+      "price": 4000,
+      "image": "/images/menus/americano-ice.jpg",
+      "options": [
+        { "id": 1, "name": "샷 추가", "price": 500 },
+        { "id": 2, "name": "시럽 추가", "price": 0 }
+      ]
+    }
+  ]
+}
+```
+
+- 옵션은 해당 `menu_id`에 연결된 것만 포함한다.
+- `stock`은 포함하지 않는다.
+- 메뉴가 없으면 `"menus": []`를 반환한다.
+
+#### 13.5.2 주문 저장
+
+사용자가 커피를 장바구니에 담고 **주문하기**를 누르면 주문 정보를 저장하고, 그 수량만큼 메뉴 재고를 수정한다.
+
+`POST /api/orders`
+
+요청
+
+```json
+{
+  "items": [
+    { "menuId": 1, "optionIds": [1], "quantity": 1 },
+    { "menuId": 2, "optionIds": [], "quantity": 2 }
+  ]
+}
+```
+
+처리 순서:
+
+1. `items`가 비어 있으면 `400`
+2. `menuId`가 없으면 `404`
+3. `optionIds`의 옵션이 그 메뉴에 연결되어 있지 않거나 중복이면 `400`
+4. `quantity`가 1 미만이면 `400`
+5. 같은 메뉴가 여러 줄이면 수량을 합쳐 재고와 비교한다.
+6. 재고가 부족하면 아무것도 저장하지 않고 `409`를 반환한다.
+7. 재고가 충분하면 주문 행을 넣고 `menus.stock`에서 수량을 뺀 뒤 `201`을 반환한다.
+
+서버 계산:
+
+- `unit_price` = 메뉴 가격 + 선택 옵션 가격 합
+- `amount` = `unit_price × quantity`
+- `total_amount` = 모든 `amount`의 합
+- `status` = `received`
+- `ordered_at` = 서버 현재 시각
+
+응답 `201`은 13.5.3의 주문 객체와 같다.
+
+재고 부족 `409`
+
+```json
+{
+  "error": "INSUFFICIENT_STOCK",
+  "message": "재고가 부족합니다.",
+  "menus": [
+    { "menuId": 1, "name": "아메리카노(ICE)", "stock": 1, "requested": 2 }
+  ]
+}
+```
+
+주문 저장에 성공한 뒤 프런트는 장바구니를 비운다. 재고는 이 API가 이미 차감하므로, 제조 완료로 바꿀 때 다시 차감하지 않는다.
+
+#### 13.5.3 주문 ID로 주문 조회
+
+주문 ID를 전달하면 해당 주문 정보를 반환한다.
+
+`GET /api/orders/:orderId`
+
+응답 `200`
+
+```json
+{
+  "id": 1,
+  "orderedAt": "2026-11-28T17:02:00+09:00",
+  "status": "received",
+  "items": [
+    {
+      "menuId": 1,
+      "menuName": "아메리카노(ICE)",
+      "quantity": 1,
+      "options": [
+        { "id": 1, "name": "샷 추가", "price": 500 }
+      ],
+      "unitPrice": 4500,
+      "amount": 4500
+    },
+    {
+      "menuId": 2,
+      "menuName": "아메리카노(HOT)",
+      "quantity": 2,
+      "options": [],
+      "unitPrice": 4000,
+      "amount": 8000
+    }
+  ],
+  "totalAmount": 12500
+}
+```
+
+없는 ID는 `404`와 `ORDER_NOT_FOUND`를 반환한다.
+
+#### 13.5.4 관리자 화면 API
+
+주문 현황, 상태 변경, 재고 표시에 필요하다.
+
+**주문 목록**
+
+`GET /api/orders`
+
+- `ordered_at` 내림차순
+- 각 원소의 필드는 13.5.3과 같다.
+- 응답 형태는 `{ "orders": [ ... ] }`
+
+**상태 변경**
+
+`PATCH /api/orders/:orderId/status`
+
+```json
+{ "status": "in_progress" }
+```
+
+| 현재 | 허용하는 다음 값 |
+|------|------------------|
+| `received` | `in_progress` |
+| `in_progress` | `completed` |
+| `completed` | 없음 |
+
+그 외 전이는 `409`와 `INVALID_STATUS`를 반환한다. 성공 시 `200`과 변경된 주문 객체를 반환한다. 이 API는 재고를 수정하지 않는다.
+
+**재고 조회**
+
+`GET /api/admin/inventory`
+
+```json
+{
+  "inventory": [
+    { "menuId": 1, "menuName": "아메리카노(ICE)", "stock": 10 }
+  ]
+}
+```
+
+**재고 수동 변경**
+
+`PATCH /api/admin/inventory/:menuId`
+
+```json
+{ "stock": 11 }
+```
+
+- `stock`은 0 이상의 정수이다. 음수면 `400`
+- 없는 메뉴는 `404`
+- 성공 시 `200`과 `{ "menuId": 1, "menuName": "아메리카노(ICE)", "stock": 11 }`
+
+### 13.6 초기 데이터
+
+| 메뉴 | 가격 | 설명 | 이미지 | 재고 | 옵션 |
+|------|------|------|--------|------|------|
+| 아메리카노(ICE) | 4,000원 | 시원하고 깔끔한 아이스 아메리카노 | 아이스 아메리카노 이미지 | 10 | 샷 추가 500원, 시럽 추가 0원 |
+| 아메리카노(HOT) | 4,000원 | 진한 에스프레소의 깊은 풍미 | 핫 아메리카노 이미지 | 10 | 샷 추가 500원, 시럽 추가 0원 |
+| 카페라떼 | 5,000원 | 부드러운 우유와 에스프레소의 조화 | 카페라떼 이미지 | 10 | 샷 추가 500원, 시럽 추가 0원 |
+
+옵션 6건은 각각 자신의 메뉴 `menu_id`를 가진다.
+
+### 13.7 에러 코드
+
+| HTTP | error | 상황 |
+|------|-------|------|
+| 400 | `INVALID_REQUEST` | 항목 없음, 수량 오류, 메뉴에 없는 옵션, 재고 값 오류 |
+| 404 | `MENU_NOT_FOUND` | 없는 메뉴 |
+| 404 | `ORDER_NOT_FOUND` | 없는 주문 |
+| 409 | `INSUFFICIENT_STOCK` | 주문 수량이 재고보다 큼 |
+| 409 | `INVALID_STATUS` | 허용되지 않은 상태 전이 |
+
+### 13.8 수용 기준
+
+**AC-B-01 메뉴 조회**
+- [ ] **주문하기** 화면용 `GET /api/menus`가 이름, 설명, 가격, 이미지, 연결 옵션을 반환한다.
+- [ ] 이 응답에 재고 수량은 없다.
+- [ ] 관리자 재고 API에만 재고 수량이 있다.
+
+**AC-B-02 주문 저장**
+- [ ] **주문하기** 요청이 주문 일시와 주문 내용(메뉴, 수량, 옵션, 금액)을 저장한다.
+- [ ] 저장 직후 상태는 `received`이다.
+- [ ] 금액은 서버가 메뉴 가격과 옵션 가격으로 계산한 값이다.
+- [ ] 주문 수량만큼 해당 메뉴 재고가 줄어 있다.
+- [ ] 재고가 부족하면 주문 행이 생기지 않고 재고도 변하지 않는다.
+
+**AC-B-03 주문 조회**
+- [ ] 주문 ID로 조회하면 일시, 상태, 메뉴, 수량, 옵션, 금액이 반환된다.
+- [ ] 없는 ID는 404이다.
+
+**AC-B-04 주문 현황**
+- [ ] 주문 목록이 최신순으로 조회된다.
+- [ ] `received`에서 `in_progress`, `in_progress`에서 `completed`로만 바뀐다.
+- [ ] `completed`에서는 상태 변경이 거절된다.
+- [ ] 상태 변경만으로는 재고가 바뀌지 않는다.
