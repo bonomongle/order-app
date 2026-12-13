@@ -7,21 +7,29 @@ import {
   getOrderActionLabel,
   getNextOrderStatus,
   getStockStatus,
+  isToday,
 } from '../utils/admin'
 import './AdminPage.css'
 
 function AdminPage({
   inventory,
   orders,
+  isLoading,
   orderActionMessage,
+  updatingMenuId,
+  updatingOrderId,
   onInventoryChange,
   onOrderStatusChange,
 }) {
-  const dashboardStats = useMemo(() => getDashboardStats(orders), [orders])
+  const todayOrders = useMemo(
+    () => orders.filter((order) => isToday(order.orderedAt)),
+    [orders],
+  )
+  const dashboardStats = useMemo(() => getDashboardStats(todayOrders), [todayOrders])
 
   const sortedOrders = useMemo(
-    () => [...orders].sort((a, b) => new Date(b.orderedAt) - new Date(a.orderedAt)),
-    [orders],
+    () => [...todayOrders].sort((a, b) => new Date(b.orderedAt) - new Date(a.orderedAt)),
+    [todayOrders],
   )
 
   const handleStockChange = (menuId, delta) => {
@@ -63,7 +71,10 @@ function AdminPage({
       <section className="admin-section">
         <h2 className="admin-section__title">재고 현황</h2>
         <div className="inventory-grid">
-          {inventory.map((item) => {
+          {isLoading ? (
+            <p className="admin-section__empty">재고를 불러오는 중입니다.</p>
+          ) : (
+            inventory.map((item) => {
             const status = getStockStatus(item.stock)
 
             return (
@@ -80,7 +91,7 @@ function AdminPage({
                     type="button"
                     className="inventory-card__btn"
                     aria-label={`${item.menuName} 재고 감소`}
-                    disabled={item.stock === 0}
+                    disabled={item.stock === 0 || updatingMenuId === item.menuId}
                     onClick={() => handleStockChange(item.menuId, -1)}
                   >
                     -
@@ -89,6 +100,7 @@ function AdminPage({
                     type="button"
                     className="inventory-card__btn"
                     aria-label={`${item.menuName} 재고 증가`}
+                    disabled={updatingMenuId === item.menuId}
                     onClick={() => handleStockChange(item.menuId, 1)}
                   >
                     +
@@ -96,7 +108,8 @@ function AdminPage({
                 </div>
               </article>
             )
-          })}
+          })
+          )}
         </div>
       </section>
 
@@ -107,12 +120,15 @@ function AdminPage({
             {orderActionMessage}
           </p>
         )}
-        {sortedOrders.length === 0 ? (
+        {isLoading ? (
+          <p className="admin-section__empty">주문을 불러오는 중입니다.</p>
+        ) : sortedOrders.length === 0 ? (
           <p className="admin-section__empty">접수된 주문이 없습니다.</p>
         ) : (
           <ul className="order-list">
             {sortedOrders.map((order) => {
               const actionLabel = getOrderActionLabel(order.status)
+              const isUpdating = updatingOrderId === order.id
 
               return (
                 <li key={order.id} className="order-card">
@@ -127,9 +143,10 @@ function AdminPage({
                     <button
                       type="button"
                       className="order-card__action-btn"
+                      disabled={isUpdating}
                       onClick={() => handleOrderAction(order)}
                     >
-                      {actionLabel}
+                      {isUpdating ? '처리 중...' : actionLabel}
                     </button>
                   ) : (
                     <span className="order-card__completed">제조 완료</span>

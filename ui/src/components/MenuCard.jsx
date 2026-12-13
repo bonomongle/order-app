@@ -1,4 +1,3 @@
-import { MENU_OPTIONS } from '../data/menus'
 import { formatPrice } from '../utils/cart'
 import './MenuCard.css'
 
@@ -10,6 +9,7 @@ function MenuCard({
   onOptionChange,
   onAddToCart,
 }) {
+  const options = menu.options ?? []
   const isSoldOut = stock === 0
   const canAdd = cartQuantity < stock
 
@@ -35,7 +35,7 @@ function MenuCard({
         <p className="menu-card__price">{formatPrice(menu.price)}</p>
         <p className="menu-card__description">{menu.description}</p>
         <ul className="menu-card__options">
-          {MENU_OPTIONS.map((option) => (
+          {options.map((option) => (
             <li key={option.id}>
               <label className="menu-card__option">
                 <input

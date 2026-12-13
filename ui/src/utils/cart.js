@@ -3,7 +3,8 @@ export function formatPrice(amount) {
 }
 
 export function getCartItemKey(menuId, optionIds) {
-  return `${menuId}:${[...optionIds].sort().join(',')}`
+  const sortedOptionIds = [...optionIds].sort((a, b) => a - b || String(a).localeCompare(String(b)))
+  return `${menuId}:${sortedOptionIds.join(',')}`
 }
 
 export function getUnitPrice(basePrice, selectedOptionIds, options) {

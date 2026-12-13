@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import MenuCard from '../components/MenuCard'
 import ShoppingCart from '../components/ShoppingCart'
-import { MENU_OPTIONS, MENUS } from '../data/menus'
+import { createOrder, getErrorMessage } from '../api'
 import {
   formatCartItemLabel,
   getCartItemKey,
@@ -9,11 +9,12 @@ import {
 } from '../utils/cart'
 import './OrderPage.css'
 
-function OrderPage({ inventory, onOrderSubmit }) {
+function OrderPage({ menus, inventory, isLoading, onOrdered }) {
   const [selectedOptionsByMenu, setSelectedOptionsByMenu] = useState({})
   const [cartItems, setCartItems] = useState([])
   const [isOrdering, setIsOrdering] = useState(false)
   const [orderMessage, setOrderMessage] = useState(null)
+  const [orderCompleted, setOrderCompleted] = useState(false)
   const pendingAddByMenuId = useRef({})
 
   useEffect(() => {
@@ -40,7 +41,7 @@ function OrderPage({ inventory, onOrderSubmit }) {
   )
 
   const getShortageNames = () =>
-    MENUS.filter((menu) => {
+    menus.filter((menu) => {
       const quantity = cartQuantityByMenuId[menu.id] ?? 0
       return quantity > (stockByMenuId[menu.id] ?? 0)
     }).map((menu) => menu.name)
@@ -67,11 +68,12 @@ function OrderPage({ inventory, onOrderSubmit }) {
 
     pendingAddByMenuId.current[menu.id] = pending + 1
 
+    const options = menu.options ?? []
     const selectedOptionIds = selectedOptionsByMenu[menu.id] ?? []
-    const unitPrice = getUnitPrice(menu.price, selectedOptionIds, MENU_OPTIONS)
-    const optionNames = MENU_OPTIONS.filter((option) =>
-      selectedOptionIds.includes(option.id),
-    ).map((option) => option.name)
+    const unitPrice = getUnitPrice(menu.price, selectedOptionIds, options)
+    const optionNames = options
+      .filter((option) => selectedOptionIds.includes(option.id))
+      .map((option) => option.name)
     const key = getCartItemKey(menu.id, selectedOptionIds)
 
     setCartItems((prev) => {
@@ -135,28 +137,22 @@ function OrderPage({ inventory, onOrderSubmit }) {
     setIsOrdering(true)
     setOrderMessage(null)
 
-    const orderPayload = {
-      items: cartItems.map((item) => ({
-        menuId: item.menuId,
-        menuName: item.menuName,
-        options: item.optionNames,
-        quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        subtotal: item.subtotal,
-      })),
-      totalAmount,
-    }
-
     try {
-      // 백엔드 연동 전까지는 로컬에서 주문 성공 처리
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      onOrderSubmit?.(orderPayload)
+      await createOrder(
+        cartItems.map((item) => ({
+          menuId: item.menuId,
+          optionIds: item.optionIds,
+          quantity: item.quantity,
+        })),
+      )
       setCartItems([])
-      setOrderMessage({ type: 'success', text: '주문이 완료되었습니다.' })
-    } catch {
+      setOrderMessage(null)
+      setOrderCompleted(true)
+      await onOrdered?.()
+    } catch (error) {
       setOrderMessage({
         type: 'error',
-        text: '주문에 실패했습니다. 다시 시도해 주세요.',
+        text: getErrorMessage(error),
       })
     } finally {
       setIsOrdering(false)
@@ -166,7 +162,10 @@ function OrderPage({ inventory, onOrderSubmit }) {
   return (
     <main className="order-page">
       <section className="order-page__menus">
-        {MENUS.map((menu) => (
+        {isLoading ? (
+          <p className="order-page__message">메뉴를 불러오는 중입니다.</p>
+        ) : (
+          menus.map((menu) => (
           <MenuCard
             key={menu.id}
             menu={menu}
@@ -176,7 +175,8 @@ function OrderPage({ inventory, onOrderSubmit }) {
             onOptionChange={(optionIds) => handleOptionChange(menu.id, optionIds)}
             onAddToCart={() => handleAddToCart(menu)}
           />
-        ))}
+          ))
+        )}
       </section>
 
       <ShoppingCart
@@ -190,10 +190,33 @@ function OrderPage({ inventory, onOrderSubmit }) {
       {orderMessage && (
         <p
           className={`order-page__message order-page__message--${orderMessage.type}`}
-          role={orderMessage.type === 'error' ? 'alert' : 'status'}
+          role="alert"
         >
           {orderMessage.text}
         </p>
+      )}
+
+      {orderCompleted && (
+        <div className="order-dialog" role="presentation">
+          <div
+            className="order-dialog__panel"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="order-complete-title"
+          >
+            <h2 id="order-complete-title" className="order-dialog__title">
+              주문이 완료되었습니다.
+            </h2>
+            <button
+              type="button"
+              className="order-dialog__confirm"
+              autoFocus
+              onClick={() => setOrderCompleted(false)}
+            >
+              확인
+            </button>
+          </div>
+        </div>
       )}
     </main>
   )

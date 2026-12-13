@@ -29,11 +29,24 @@ export function getDashboardStats(orders) {
   }
 }
 
+export function isToday(isoString) {
+  const date = new Date(isoString)
+  const now = new Date()
+
+  return (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  )
+}
+
 export function formatOrderItemSummary(items) {
   return items
     .map((item) => {
-      const optionPart =
-        item.options?.length > 0 ? ` (${item.options.join(', ')})` : ''
+      const optionNames = (item.options ?? []).map((option) =>
+        typeof option === 'string' ? option : option.name,
+      )
+      const optionPart = optionNames.length > 0 ? ` (${optionNames.join(', ')})` : ''
       return `${item.menuName}${optionPart} x ${item.quantity}`
     })
     .join(', ')
@@ -63,34 +76,3 @@ export function getOrderActionLabel(status) {
   return null
 }
 
-function sumQuantityByMenuId(orderItems) {
-  return orderItems.reduce((acc, item) => {
-    acc[item.menuId] = (acc[item.menuId] ?? 0) + item.quantity
-    return acc
-  }, {})
-}
-
-export function getInventoryShortage(inventory, orderItems) {
-  const quantityByMenuId = sumQuantityByMenuId(orderItems)
-
-  return inventory.filter(
-    (item) => (quantityByMenuId[item.menuId] ?? 0) > item.stock,
-  )
-}
-
-export function applyInventoryDeduction(inventory, orderItems) {
-  const quantityByMenuId = sumQuantityByMenuId(orderItems)
-
-  return inventory.map((item) => {
-    const quantityToDeduct = quantityByMenuId[item.menuId] ?? 0
-
-    if (quantityToDeduct === 0) {
-      return item
-    }
-
-    return {
-      ...item,
-      stock: Math.max(0, item.stock - quantityToDeduct),
-    }
-  })
-}
